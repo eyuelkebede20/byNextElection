@@ -2,19 +2,17 @@
   import { onMount, onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
   import { Button } from '$lib/components/ui/button';
-  import { formatRemaining } from '$lib/utils/duration';
+  import { formatDateTime, formatRemaining } from '$lib/utils/duration';
   import Lock from 'phosphor-svelte/lib/Lock';
   import LockOpen from 'phosphor-svelte/lib/LockOpen';
+  import Plus from 'phosphor-svelte/lib/Plus';
   import Copy from 'phosphor-svelte/lib/Copy';
   import Check from 'phosphor-svelte/lib/Check';
 
   let { data } = $props();
 
-  const dateLabel = (iso: string) =>
-    new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-
-  const unlockDateLabel = $derived(dateLabel(data.unlockAt));
-  const sealedDateLabel = $derived(dateLabel(data.createdAt));
+  const unlockDateLabel = $derived(formatDateTime(data.unlockAt));
+  const sealedDateLabel = $derived(formatDateTime(data.createdAt));
 
   let remaining = $state('');
   let copied = $state(false);
@@ -104,6 +102,8 @@
       <p class="text-base leading-relaxed font-light whitespace-pre-wrap">{data.message}</p>
     </div>
 
-    <Button href="/" variant="outline">Seal a new locket</Button>
+    <Button href="/" size="lg" class="mt-2">
+      <Plus class="size-5" weight="duotone" /> Add another memento
+    </Button>
   {/if}
 </div>

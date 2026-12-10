@@ -1,6 +1,6 @@
 import prettyMilliseconds from 'pretty-ms';
 
-/** Lockets unlock exactly this many years after they are sealed. */
+/** Default preset: lockets suggest unlocking this many years after they are sealed. */
 export const LOCK_YEARS = 5;
 
 /** Returns a new Date `LOCK_YEARS` calendar years after the given date. */
@@ -13,6 +13,21 @@ export function unlockDateFrom(createdAt: Date): Date {
 /** True once the unlock moment has passed. */
 export function isUnlocked(unlockAt: Date | string, now: Date = new Date()): boolean {
   return new Date(unlockAt).getTime() <= now.getTime();
+}
+
+/** Friendly local date + time, e.g. "10 December 2031 at 14:30". */
+export function formatDateTime(value: Date | string): string {
+  const d = new Date(value);
+  const date = d.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  });
+  const time = d.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  return `${date} at ${time}`;
 }
 
 /** Human-readable remaining time, e.g. "4 years 11 months 3 days". */

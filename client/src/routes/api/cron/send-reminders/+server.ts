@@ -48,7 +48,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
   for (const locket of due) {
     const link = `${baseUrl}/l/${locket.token}`;
-    const text = `🔓 It's time. The locket you sealed five years ago can be opened now:\n${link}`;
+    const text = `🔓 It's time. The locket you sealed can be opened now:\n${link}`;
     try {
       await sendTelegramMessage(locket.telegramChatId, text);
       locket.reminderSentAt = new Date();

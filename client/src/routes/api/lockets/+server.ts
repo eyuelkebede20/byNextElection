@@ -4,22 +4,25 @@ import Locket from '../../../models/locket.schema';
 import { dbConnect } from '$lib/db';
 import { encryptMessage } from '$lib/server/crypto';
 import { generateToken } from '$lib/server/token';
-import { unlockDateFrom } from '$lib/utils/duration';
 
 const MAX_MESSAGE_LENGTH = 5000;
+const MAX_LOCK_YEARS = 100;
 
 /**
  * Seal a new locket.
  *
- * Body: { message: string }
+ * Body: { message: string, unlockAt: string }
  * Returns: { token, unlockAt }  — the plaintext is never echoed back.
+ *
+ * The creator picks the exact date and time the locket should open. We keep the
+ * server-enforced guarantee: nothing decrypts before `now >= unlockAt`.
  *
  * Reminders are opt-in and wired up afterwards: the creator taps "Connect
  * Telegram", which deep-links to the bot with this token, and the webhook
  * stamps their chat id onto the locket.
  */
 export const POST: RequestHandler = async ({ request }) => {
-  let body: { message?: unknown };
+  let body: { message?: unknown; unlockAt?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -27,6 +30,7 @@ export const POST: RequestHandler = async ({ request }) => {
   }
 
   const message = typeof body.message === 'string' ? body.message.trim() : '';
+  const rawUnlockAt = typeof body.unlockAt === 'string' ? body.unlockAt : '';
 
   if (!message) {
     return json({ error: 'Message cannot be empty' }, { status: 400 });
@@ -35,10 +39,20 @@ export const POST: RequestHandler = async ({ request }) => {
     return json({ error: `Message exceeds ${MAX_MESSAGE_LENGTH} characters` }, { status: 400 });
   }
 
-  await dbConnect();
-
   const createdAt = new Date();
-  const unlockAt = unlockDateFrom(createdAt);
+  const unlockAt = new Date(rawUnlockAt);
+
+  if (!rawUnlockAt || Number.isNaN(unlockAt.getTime())) {
+    return json({ error: 'Choose a valid unlock date and time' }, { status: 400 });
+  }
+  if (unlockAt.getTime() <= createdAt.getTime()) {
+    return json({ error: 'The unlock date must be in the future' }, { status: 400 });
+  }
+  if (unlockAt.getFullYear() > createdAt.getFullYear() + MAX_LOCK_YEARS) {
+    return json({ error: `Choose an unlock date within ${MAX_LOCK_YEARS} years` }, { status: 400 });
+  }
+
+  await dbConnect();
 
   // Mint a unique token, retrying on the (astronomically rare) collision.
   for (let attempt = 0; attempt < 5; attempt++) {
