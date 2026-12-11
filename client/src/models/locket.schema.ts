@@ -16,6 +16,10 @@ const LocketSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   unlockAt: { type: Date, required: true },
 
+  // Public origin captured when the locket was sealed. Reminders use this to
+  // build an absolute link even if the server has no PUBLIC_BASE_URL/ORIGIN.
+  baseUrl: { type: String, default: null },
+
   // Null until the reminder has been sent (idempotency for the reminder job).
   reminderSentAt: { type: Date, default: null },
 
@@ -36,6 +40,7 @@ export interface ILocket {
   telegramChatId: string | null;
   createdAt: Date;
   unlockAt: Date;
+  baseUrl: string | null;
   reminderSentAt: Date | null;
   reminderSendingAt: Date | null;
   openedAt: Date | null;

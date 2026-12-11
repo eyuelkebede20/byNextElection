@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { env as publicEnv } from '$env/dynamic/public';
 import Locket from '../../../models/locket.schema';
 import { dbConnect } from '$lib/db';
 import { encryptMessage } from '$lib/server/crypto';
@@ -21,7 +22,7 @@ const MAX_LOCK_YEARS = 100;
  * Telegram", which deep-links to the bot with this token, and the webhook
  * stamps their chat id onto the locket.
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, url }) => {
   let body: { message?: unknown; unlockAt?: unknown };
   try {
     body = await request.json();
@@ -54,6 +55,10 @@ export const POST: RequestHandler = async ({ request }) => {
 
   await dbConnect();
 
+  // Remember the public origin this locket was sealed from, so the reminder
+  // scheduler can build an absolute link even without PUBLIC_BASE_URL/ORIGIN.
+  const baseUrl = (publicEnv.PUBLIC_BASE_URL || url.origin).replace(/\/$/, '');
+
   // Mint a unique token, retrying on the (astronomically rare) collision.
   for (let attempt = 0; attempt < 5; attempt++) {
     const token = generateToken();
@@ -66,7 +71,8 @@ export const POST: RequestHandler = async ({ request }) => {
         iv,
         authTag,
         createdAt,
-        unlockAt
+        unlockAt,
+        baseUrl
       });
       return json({ token, unlockAt: unlockAt.toISOString() }, { status: 201 });
     } catch (err: unknown) {

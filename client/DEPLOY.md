@@ -150,6 +150,16 @@ so outsiders can't trigger it. It finds unlocked, Telegram-opted-in, not-yet-rem
 each creator their link, stamping `reminderSentAt` so it never double-sends. The in-app scheduler and
 the cron share the same atomic claim, so running both can't produce duplicate messages.
 
+To check the scheduler without sending anything:
+
+```bash
+curl -s "https://bynextelection.senaycreatives.com/api/cron/send-reminders?key=YOUR_CRON_SECRET&dry=1"
+```
+
+It returns `{ schedulerRunning, baseUrl, telegramConfigured, mongoConfigured, lastRunAt, lastResult }`.
+`baseUrl` can come from `PUBLIC_BASE_URL`/`ORIGIN`, from the origin stored on new lockets, or from the
+public origin learned from incoming requests.
+
 ## 6. Redirect the `-ap` subdomain → main
 
 Because the app is one server, its API is served at `bynextelection.senaycreatives.com/api/...`. Point

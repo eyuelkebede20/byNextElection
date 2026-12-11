@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env as privateEnv } from '$env/dynamic/private';
-import { sendDueReminders } from '$lib/server/reminders';
+import { getReminderDiagnostics, sendDueReminders } from '$lib/server/reminders';
 
 /**
  * Reminder job endpoint.
@@ -12,6 +12,7 @@ import { sendDueReminders } from '$lib/server/reminders';
  * catches anything missed while the process was down.
  *
  *   GET /api/cron/send-reminders?key=$CRON_SECRET
+ *   GET /api/cron/send-reminders?key=$CRON_SECRET&dry=1   ← diagnostics only
  *   (the x-cron-secret and Authorization: Bearer headers are also accepted.)
  *
  * Finds lockets that have unlocked, opted into Telegram reminders, and haven't
@@ -31,6 +32,12 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
   if (provided !== privateEnv.CRON_SECRET) {
     return json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  // Dry run: inspect whether the scheduler is alive and configured, without
+  // sending anything. Handy for debugging a silent bot.
+  if (url.searchParams.get('dry') === '1') {
+    return json(getReminderDiagnostics());
   }
 
   const result = await sendDueReminders(url.origin);

@@ -26,13 +26,60 @@ export interface ReminderResult {
   failed: number;
 }
 
-const globalForReminders = globalThis as unknown as {
-  _reminderTimer?: ReturnType<typeof setInterval>;
-};
+interface ReminderState {
+  timer?: ReturnType<typeof setInterval>;
+  /** Public origin learned from real requests, used when env vars are absent. */
+  baseUrl?: string;
+  lastRunAt?: string;
+  lastResult?: ReminderResult;
+  lastError?: string;
+}
+
+const globalForReminders = globalThis as unknown as { _reminders?: ReminderState };
+const state: ReminderState = (globalForReminders._reminders ??= {});
 
 /** Absolute base URL used in links inside Telegram messages. */
 function resolveBaseUrl(fallback?: string): string {
-  return (publicEnv.PUBLIC_BASE_URL || fallback || privateEnv.ORIGIN || '').replace(/\/$/, '');
+  return (
+    publicEnv.PUBLIC_BASE_URL ||
+    fallback ||
+    state.baseUrl ||
+    privateEnv.ORIGIN ||
+    ''
+  ).replace(/\/$/, '');
+}
+
+function normaliseOrigin(origin: string): string {
+  try {
+    const url = new URL(origin);
+    // Ignore internal/local origins — Telegram links must be publicly reachable.
+    if (['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(url.hostname)) return '';
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Learn the public origin from real requests. Called from hooks.server.ts so the
+ * scheduler can build locket links even when PUBLIC_BASE_URL/ORIGIN are missing.
+ */
+export function rememberBaseUrl(origin: string): void {
+  const normalised = normaliseOrigin(origin);
+  if (normalised) state.baseUrl = normalised;
+}
+
+/** Diagnostics for the secret-protected `?dry=1` cron check. */
+export function getReminderDiagnostics() {
+  return {
+    schedulerRunning: !!state.timer,
+    baseUrl: resolveBaseUrl() || null,
+    telegramConfigured: !!privateEnv.TELEGRAM_BOT_TOKEN,
+    mongoConfigured: !!privateEnv.SECRET_MONGO_URI,
+    lastRunAt: state.lastRunAt ?? null,
+    lastResult: state.lastResult ?? null,
+    lastError: state.lastError ?? null
+  };
 }
 
 /**
@@ -42,14 +89,7 @@ function resolveBaseUrl(fallback?: string): string {
 export async function sendDueReminders(fallbackBaseUrl?: string): Promise<ReminderResult> {
   await dbConnect();
 
-  const baseUrl = resolveBaseUrl(fallbackBaseUrl);
-  if (!baseUrl) {
-    console.error(
-      '[reminders] PUBLIC_BASE_URL / ORIGIN is not configured — cannot build locket links.'
-    );
-    return { due: 0, sent: 0, failed: 0 };
-  }
-
+  const fallback = resolveBaseUrl(fallbackBaseUrl);
   const now = new Date();
   const staleBefore = new Date(now.getTime() - CLAIM_TIMEOUT_MS);
 
@@ -62,6 +102,7 @@ export async function sendDueReminders(fallbackBaseUrl?: string): Promise<Remind
 
   let sent = 0;
   let failed = 0;
+  let missingBaseUrl = 0;
 
   for (const candidate of candidates) {
     // Claim this locket atomically. The condition re-checks the state so only
@@ -80,6 +121,16 @@ export async function sendDueReminders(fallbackBaseUrl?: string): Promise<Remind
 
     const chatId = locket.telegramChatId;
     if (!chatId) {
+      locket.reminderSendingAt = null;
+      await locket.save().catch(() => {});
+      continue;
+    }
+
+    // Prefer the origin captured when the locket was sealed, then env, then the
+    // request origin (cron) / remembered public origin (scheduler).
+    const baseUrl = (locket.baseUrl || fallback || '').replace(/\/$/, '');
+    if (!baseUrl) {
+      missingBaseUrl++;
       locket.reminderSendingAt = null;
       await locket.save().catch(() => {});
       continue;
@@ -112,6 +163,13 @@ export async function sendDueReminders(fallbackBaseUrl?: string): Promise<Remind
     }
   }
 
+  if (missingBaseUrl) {
+    console.error(
+      `[reminders] ${missingBaseUrl} reminder(s) skipped: no public base URL yet. ` +
+        'Set PUBLIC_BASE_URL or ORIGIN, or make sure the app handles a request first.'
+    );
+  }
+
   return { due: candidates.length, sent, failed };
 }
 
@@ -121,7 +179,7 @@ export async function sendDueReminders(fallbackBaseUrl?: string): Promise<Remind
  * don't stack timers.
  */
 export function startReminderScheduler(): void {
-  if (globalForReminders._reminderTimer) return;
+  if (state.timer) return;
 
   if (!privateEnv.SECRET_MONGO_URI) {
     console.warn('[reminders] SECRET_MONGO_URI is not set — scheduler disabled.');
@@ -131,11 +189,17 @@ export function startReminderScheduler(): void {
   const tick = () => {
     sendDueReminders()
       .then((result) => {
+        state.lastRunAt = new Date().toISOString();
+        state.lastResult = result;
+        state.lastError = undefined;
         if (result.sent || result.failed) {
           console.log(`[reminders] due=${result.due} sent=${result.sent} failed=${result.failed}`);
         }
       })
-      .catch((err: unknown) => console.error('[reminders] scheduled run failed:', err));
+      .catch((err: unknown) => {
+        state.lastError = err instanceof Error ? err.message : String(err);
+        console.error('[reminders] scheduled run failed:', err);
+      });
   };
 
   // Check shortly after boot (so a restart picks up anything that unlocked
@@ -146,6 +210,6 @@ export function startReminderScheduler(): void {
   const timer = setInterval(tick, REMINDER_INTERVAL_MS);
   (timer as { unref?: () => void }).unref?.();
 
-  globalForReminders._reminderTimer = timer;
+  state.timer = timer;
   console.log('[reminders] Scheduler started — checking due lockets every minute.');
 }
