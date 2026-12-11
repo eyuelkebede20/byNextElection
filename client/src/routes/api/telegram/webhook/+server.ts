@@ -1,10 +1,11 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env } from '$env/dynamic/private';
+import { env as publicEnv } from '$env/dynamic/public';
 import Locket from '../../../../models/locket.schema';
 import { dbConnect } from '$lib/db';
 import { sendTelegramMessage } from '$lib/server/telegram';
-import { formatRemaining, isUnlocked } from '$lib/utils/duration';
+import { formatDateTime, formatRemaining, isUnlocked } from '$lib/utils/duration';
 
 /**
  * Telegram webhook. Register it once (see DEPLOY.md):
@@ -18,7 +19,7 @@ import { formatRemaining, isUnlocked } from '$lib/utils/duration';
  *
  * Always returns 200 quickly so Telegram doesn't retry.
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, url }) => {
   // Verify Telegram's secret-token header (set when registering the webhook).
   if (env.TELEGRAM_WEBHOOK_SECRET) {
     const provided = request.headers.get('x-telegram-bot-api-secret-token');
@@ -59,9 +60,13 @@ export const POST: RequestHandler = async ({ request }) => {
   locket.telegramChatId = String(chatId);
   await locket.save();
 
+  const baseUrl = (publicEnv.PUBLIC_BASE_URL || url.origin).replace(/\/$/, '');
+  const link = `${baseUrl}/l/${locket.token}`;
+
   const when = isUnlocked(locket.unlockAt)
-    ? 'It is already open — go read it!'
-    : `I'll message you in about ${formatRemaining(locket.unlockAt)}, when it opens.`;
+    ? `It is already open — go read it:\n${link}`
+    : `I'll message you when it opens on ${formatDateTime(locket.unlockAt)} (in about ${formatRemaining(locket.unlockAt)}).\n\nYour locket: ${link}`;
+
   await sendTelegramMessage(chatId, `🔒 Connected. ${when}`);
 
   return json({ ok: true });

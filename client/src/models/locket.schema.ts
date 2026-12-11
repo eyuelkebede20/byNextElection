@@ -16,8 +16,13 @@ const LocketSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   unlockAt: { type: Date, required: true },
 
-  // Null until the reminder email has been sent (idempotency for the cron job).
+  // Null until the reminder has been sent (idempotency for the reminder job).
   reminderSentAt: { type: Date, default: null },
+
+  // Set while a worker is sending the reminder, so two workers (the in-app
+  // scheduler and the cron endpoint) can never message the same locket twice.
+  // Cleared on failure so it can be retried.
+  reminderSendingAt: { type: Date, default: null },
 
   // Null until the locket is first opened after unlocking (light analytics).
   openedAt: { type: Date, default: null }
@@ -32,6 +37,7 @@ export interface ILocket {
   createdAt: Date;
   unlockAt: Date;
   reminderSentAt: Date | null;
+  reminderSendingAt: Date | null;
   openedAt: Date | null;
 }
 

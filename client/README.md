@@ -64,13 +64,16 @@ See **DEPLOY.md** for the full Vercel + BotFather + longevity checklist.
 
 ## The reminder job
 
-No in-process scheduler (so it works on serverless). `vercel.json` declares a daily Vercel cron hitting
-`/api/cron/send-reminders`; since the env var is named `CRON_SECRET`, Vercel auto-sends it as a bearer
-token. The job is idempotent — it stamps `reminderSentAt`, so repeated calls won't double-send. Manual
-trigger: `GET /api/cron/send-reminders?key=$CRON_SECRET`.
+The app checks for due reminders **in-process every minute** (started from `src/hooks.server.ts`), so
+the bot messages close to the unlock moment even if no external cron is configured. The
+`/api/cron/send-reminders` endpoint shares the same logic and remains useful as a keep-awake/catch-up
+hit: point a cPanel cron at it (e.g. every 5 minutes) so the Node app is woken after idling and any
+reminder missed during downtime is delivered. The job is idempotent — it atomically claims each locket
+with `reminderSendingAt` and stamps `reminderSentAt`, so the scheduler and cron can't double-send.
+Manual trigger: `GET /api/cron/send-reminders?key=$CRON_SECRET`.
 
 ## Testing the time-lock locally
 
-Set `LOCK_YEARS` to a tiny value (or seed a locket with a past `unlockAt`) in `src/lib/utils/duration.ts`
-to watch a locket flip from countdown to revealed, then call the cron endpoint to see the reminder fire.
-Revert before committing.
+Seal a locket with an unlock date/time a minute or two in the future, watch the countdown flip to the
+revealed message, and watch the server log for the in-process reminder run. You can also call
+`GET /api/cron/send-reminders?key=$CRON_SECRET` to trigger it immediately.

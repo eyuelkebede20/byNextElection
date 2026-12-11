@@ -132,17 +132,23 @@ into the `build/` output, so the Application Root only needs `build/` to run. Af
 > ```
 > Run that in **cPanel → Terminal**. With this workflow you shouldn't need to.
 
-## 5. The reminder cron (replaces Vercel cron)
+## 5. The reminder cron (fallback / keep-awake)
 
-cPanel → **Cron Jobs** → add a daily job (e.g. `0 9 * * *` for 09:00 server time):
+The app now checks for due reminders **in-process every minute**, so a locket that unlocks messages
+its creator without waiting for a daily cron. The cron endpoint is still useful as a **wake-up and
+catch-up**: it starts the Node app if Passenger has idled it, and it delivers anything that came due
+while the process was down.
+
+cPanel → **Cron Jobs** → add a frequent job (e.g. every 5 minutes):
 
 ```bash
-curl -s "https://bynextelection.senaycreatives.com/api/cron/send-reminders?key=YOUR_CRON_SECRET" >/dev/null
+*/5 * * * * curl -s "https://bynextelection.senaycreatives.com/api/cron/send-reminders?key=YOUR_CRON_SECRET" >/dev/null
 ```
 
 The endpoint requires the secret (accepted as `?key=`, `x-cron-secret`, or `Authorization: Bearer`),
 so outsiders can't trigger it. It finds unlocked, Telegram-opted-in, not-yet-reminded lockets and DMs
-each creator their link, stamping `reminderSentAt` so it never double-sends.
+each creator their link, stamping `reminderSentAt` so it never double-sends. The in-app scheduler and
+the cron share the same atomic claim, so running both can't produce duplicate messages.
 
 ## 6. Redirect the `-ap` subdomain → main
 
@@ -182,8 +188,9 @@ Reminders are opt-in and delivered via a Telegram bot — no email/domain needed
 
 How it works: after sealing, the user taps **Connect Telegram**, which opens
 `t.me/<bot>?start=<token>`. Pressing **Start** sends `/start <token>` to the bot; the webhook stamps
-their chat id onto that locket. Pressing Start is what *authorises the bot to DM them* — without it,
-Telegram blocks the message. In 5 years the cron sends the link to that chat id.
+their chat id onto that locket and replies with the locket link plus the exact unlock date/time.
+Pressing Start is what *authorises the bot to DM them* — without it, Telegram blocks the message.
+When the locket unlocks, the in-app scheduler (and the cron fallback) sends the reminder link.
 
 > Until `TELEGRAM_BOT_TOKEN` is set, the app logs reminders instead of sending — fine for a first
 > smoke test. The webhook only works on a public HTTPS URL (i.e. after deploy), not on localhost.
